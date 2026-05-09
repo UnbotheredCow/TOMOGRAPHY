@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="CT Scan Visualizer — Interactive educational tool for understanding Computed Tomography. Draw objects and watch parallel beam scanning in action.">
+  <title>CT Scan Visualizer — Object Editor</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Navigation -->
+  <header id="navbar" class="navbar"></header>
+
+  <main class="main-content">
+    <div class="page-header">
+      <h1>Object Editor &amp; Scanner</h1>
+      <p>Draw an object, then watch it being scanned with simulated parallel-beam X-rays</p>
+    </div>
+
+    <div class="layout-two-col">
+      <!-- Canvas Area -->
+      <div class="glass-card" style="position: relative;">
+        <h2><span class="icon">🎨</span> Object Canvas</h2>
+        <div class="info-banner">
+          <span class="info-icon">💡</span>
+          <span>Draw on the circular canvas to create a phantom object. Brighter (higher-opacity) regions represent denser tissue that absorbs more X-rays.</span>
+        </div>
+
+        <!-- Drawing Tools -->
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap;">
+          <div class="btn-group">
+            <button id="tool-brush" class="tool-btn active tooltip" data-tooltip="Freehand brush drawing" onclick="setTool('brush')">🖌️</button>
+            <button id="tool-circle" class="tool-btn tooltip" data-tooltip="Draw ellipses by click-drag" onclick="setTool('circle')">⭕</button>
+            <button id="tool-eraser" class="tool-btn tooltip" data-tooltip="Erase drawn regions" onclick="setTool('eraser')">🧹</button>
+          </div>
+          <div class="divider" style="width: 1px; height: 28px; margin: 0;"></div>
+          <div class="btn-group">
+            <button class="btn btn-sm btn-secondary" onclick="loadPreset('shepp-logan')">Shepp-Logan</button>
+            <button class="btn btn-sm btn-secondary" onclick="loadPreset('circles')">Circles</button>
+            <button class="btn btn-sm btn-danger" onclick="clearCanvas()">Clear</button>
+          </div>
+        </div>
+
+        <!-- Canvas -->
+        <div class="canvas-container" id="editor-canvas-container">
+          <canvas id="draw-canvas" width="400" height="400"></canvas>
+          <canvas id="ray-canvas" width="400" height="400" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+          <!-- Loading overlay -->
+          <div id="scan-loading" class="loading-overlay">
+            <div class="spinner"></div>
+            <div class="loading-text">Scanning...</div>
+          </div>
+        </div>
+
+        <!-- Brush settings -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px;">
+          <div class="control-group">
+            <div class="control-label">
+              <span>Brush Size</span>
+              <span class="value" id="brush-size-val">12</span>
+            </div>
+            <input type="range" id="brush-size" min="2" max="60" value="12">
+          </div>
+          <div class="control-group">
+            <div class="control-label">
+              <span>Density (Opacity)</span>
+              <span class="value" id="density-val">80%</span>
+            </div>
+            <input type="range" id="density-slider" min="5" max="100" value="80">
+          </div>
+        </div>
+
+        <!-- Scan Progress -->
+        <div style="margin-top: 12px;">
+          <div class="control-label">
+            <span>Scan Progress</span>
+            <span id="scan-status" class="status-badge idle"><span class="dot"></span> Idle</span>
+          </div>
+          <div class="progress-bar" id="scan-progress">
+            <div class="fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls Sidebar -->
+      <div class="controls-sidebar">
+        <!-- Scan Controls -->
+        <div class="glass-card">
+          <h2><span class="icon">⚙️</span> Scanner Settings</h2>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Number of Angles</span>
+              <span class="value" id="num-angles-val">180</span>
+            </div>
+            <input type="range" id="num-angles" min="18" max="360" step="1" value="180">
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Detector Resolution</span>
+              <span class="value" id="detector-res-val">128</span>
+            </div>
+            <input type="range" id="detector-res" min="32" max="256" step="1" value="128">
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Animation Speed</span>
+              <span class="value" id="speed-val">5</span>
+            </div>
+            <input type="range" id="speed-slider" min="1" max="20" value="5">
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <span class="toggle-label tooltip" data-tooltip="Display scanning X-ray beams on the canvas">Show Rays</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggle-rays" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <span class="toggle-label tooltip" data-tooltip="Add Gaussian noise to simulate real-world detector noise">Add Noise</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggle-noise">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <span class="toggle-label tooltip" data-tooltip="Limit the scanning range to less than 180° to show angular artifact effects">Limited Angle</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggle-limited">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="control-group" id="limited-angle-group" style="display: none; margin-top: 8px;">
+            <div class="control-label">
+              <span>Max Angle (°)</span>
+              <span class="value" id="limited-angle-val">120</span>
+            </div>
+            <input type="range" id="limited-angle" min="30" max="170" step="5" value="120">
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="glass-card">
+          <h2><span class="icon">▶️</span> Actions</h2>
+          <div class="btn-group" style="flex-direction: column;">
+            <button id="btn-scan" class="btn btn-primary" onclick="startScan()">
+              ▶ Start Scan
+            </button>
+            <button id="btn-pause" class="btn btn-secondary" onclick="pauseScan()" style="display: none;">
+              ⏸ Pause Scan
+            </button>
+            <button id="btn-resume" class="btn btn-secondary" onclick="resumeScan()" style="display: none;">
+              ▶ Resume Scan
+            </button>
+            <button class="btn btn-secondary" onclick="quickScan()">
+              ⚡ Quick Scan (No Animation)
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Sinogram Preview -->
+        <div class="glass-card">
+          <h2><span class="icon">📊</span> Sinogram Preview</h2>
+          <div class="canvas-container" style="height: 160px;">
+            <canvas id="sinogram-preview" style="width: 100%; height: 100%; object-fit: contain;"></canvas>
+          </div>
+          <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 8px; text-align: center;">
+            The sinogram builds as the scan progresses
+          </p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Scripts -->
+  <script src="js/storage.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/projection.js"></script>
+  <script>
+    // ── State ──
+    let currentTool = 'brush';
+    let brushSize = 12;
+    let density = 0.8;
+    let isDrawing = false;
+    let circleStart = null;
+    let scanRunning = false;
+    let scanPaused = false;
+    let currentAngleIndex = 0;
+    let scanAnimId = null;
+    let sinogramData = [];
+    let angleData = [];
+    let objectDensity = null;
+
+    // ── Canvas Setup ──
+    const drawCanvas = document.getElementById('draw-canvas');
+    const drawCtx = drawCanvas.getContext('2d');
+    const rayCanvas = document.getElementById('ray-canvas');
+    const rayCtx = rayCanvas.getContext('2d');
+    const sinogramPreview = document.getElementById('sinogram-preview');
+    const canvasSize = 400;
+
+    // Clip to circle
+    function clipToCircle(ctx) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(canvasSize / 2, canvasSize / 2, canvasSize / 2 - 2, 0, Math.PI * 2);
+      ctx.clip();
+    }
+
+    // Initialize with black background in circle
+    function initCanvas() {
+      drawCtx.fillStyle = '#000';
+      drawCtx.fillRect(0, 0, canvasSize, canvasSize);
+      // Draw circular boundary
+      drawCtx.strokeStyle = 'rgba(99, 130, 255, 0.3)';
+      drawCtx.lineWidth = 2;
+      drawCtx.beginPath();
+      drawCtx.arc(canvasSize / 2, canvasSize / 2, canvasSize / 2 - 2, 0, Math.PI * 2);
+      drawCtx.stroke();
+    }
+
+    initCanvas();
+
+    // ── Drawing Logic ──
+    function setTool(tool) {
+      currentTool = tool;
+      document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
+      document.getElementById(`tool-${tool}`)?.classList.add('active');
+    }
+
+    function getCanvasPos(e) {
+      const rect = drawCanvas.getBoundingClientRect();
+      const scaleX = canvasSize / rect.width;
+      const scaleY = canvasSize / rect.height;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+      };
+    }
+
+    function isInCircle(x, y) {
+      const dx = x - canvasSize / 2;
+      const dy = y - canvasSize / 2;
+      return dx * dx + dy * dy < (canvasSize / 2 - 2) * (canvasSize / 2 - 2);
+    }
+
+    drawCanvas.addEventListener('mousedown', (e) => {
+      const pos = getCanvasPos(e);
+      if (!isInCircle(pos.x, pos.y)) return;
+
+      isDrawing = true;
+      if (currentTool === 'circle') {
+        circleStart = pos;
+      } else {
+        drawAt(pos.x, pos.y);
+      }
+    });
+
+    drawCanvas.addEventListener('mousemove', (e) => {
+      if (!isDrawing) return;
+      const pos = getCanvasPos(e);
+      if (currentTool === 'brush' || currentTool === 'eraser') {
+        drawAt(pos.x, pos.y);
+      }
+    });
+
+    drawCanvas.addEventListener('mouseup', (e) => {
+      if (isDrawing && currentTool === 'circle' && circleStart) {
+        const pos = getCanvasPos(e);
+        drawEllipse(circleStart, pos);
+      }
+      isDrawing = false;
+      circleStart = null;
+    });
+
+    drawCanvas.addEventListener('mouseleave', () => {
+      isDrawing = false;
+      circleStart = null;
+    });
+
+    // Touch events
+    drawCanvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const pos = getCanvasPos(e);
+      if (!isInCircle(pos.x, pos.y)) return;
+      isDrawing = true;
+      if (currentTool === 'circle') {
+        circleStart = pos;
+      } else {
+        drawAt(pos.x, pos.y);
+      }
+    }, { passive: false });
+
+    drawCanvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (!isDrawing) return;
+      const pos = getCanvasPos(e);
+      if (currentTool === 'brush' || currentTool === 'eraser') {
+        drawAt(pos.x, pos.y);
+      }
+    }, { passive: false });
+
+    drawCanvas.addEventListener('touchend', (e) => {
+      if (isDrawing && currentTool === 'circle' && circleStart) {
+        const pos = getCanvasPos(e.changedTouches[0] ? { touches: [e.changedTouches[0]] } : e);
+        drawEllipse(circleStart, { x: e.changedTouches[0]?.clientX || 0, y: e.changedTouches[0]?.clientY || 0 });
+      }
+      isDrawing = false;
+      circleStart = null;
+    });
+
+    function drawAt(x, y) {
+      clipToCircle(drawCtx);
+      if (currentTool === 'eraser') {
+        drawCtx.globalCompositeOperation = 'destination-out';
+        drawCtx.beginPath();
+        drawCtx.arc(x, y, brushSize, 0, Math.PI * 2);
+        drawCtx.fill();
+        drawCtx.globalCompositeOperation = 'source-over';
+        // Redraw black under erased area
+        drawCtx.restore();
+        // Re-clip and fill black underneath
+        clipToCircle(drawCtx);
+        drawCtx.globalCompositeOperation = 'destination-over';
+        drawCtx.fillStyle = '#000';
+        drawCtx.fillRect(0, 0, canvasSize, canvasSize);
+        drawCtx.globalCompositeOperation = 'source-over';
+      } else {
+        drawCtx.fillStyle = `rgba(255, 255, 255, ${density})`;
+        drawCtx.beginPath();
+        drawCtx.arc(x, y, brushSize, 0, Math.PI * 2);
+        drawCtx.fill();
+      }
+      drawCtx.restore();
+    }
+
+    function drawEllipse(start, end) {
+      const cx = (start.x + end.x) / 2;
+      const cy = (start.y + end.y) / 2;
+      const rx = Math.abs(end.x - start.x) / 2;
+      const ry = Math.abs(end.y - start.y) / 2;
+
+      if (rx < 2 || ry < 2) return;
+
+      clipToCircle(drawCtx);
+      drawCtx.fillStyle = `rgba(255, 255, 255, ${density})`;
+      drawCtx.beginPath();
+      drawCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      drawCtx.fill();
+      drawCtx.restore();
+    }
+
+    function clearCanvas() {
+      drawCtx.clearRect(0, 0, canvasSize, canvasSize);
+      initCanvas();
+      rayCtx.clearRect(0, 0, canvasSize, canvasSize);
+      sinogramData = [];
+      angleData = [];
+      currentAngleIndex = 0;
+      UI.setProgress('scan-progress', 0);
+      UI.setStatus('scan-status', 'idle', 'Idle');
+      updateScanButtons('idle');
+    }
+
+    // ── Presets ──
+    function loadPreset(name) {
+      clearCanvas();
+      clipToCircle(drawCtx);
+
+      if (name === 'shepp-logan') {
+        // Simplified Shepp-Logan phantom
+        const cx = canvasSize / 2, cy = canvasSize / 2;
+
+        // Outer ellipse
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        drawCtx.beginPath();
+        drawCtx.ellipse(cx, cy, 160, 190, 0, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        // Inner dark ellipse
+        drawCtx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+        drawCtx.beginPath();
+        drawCtx.ellipse(cx, cy - 5, 140, 170, 0, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        // Left bright region
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        drawCtx.beginPath();
+        drawCtx.ellipse(cx - 50, cy, 35, 70, -0.3, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        // Right bright region
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        drawCtx.beginPath();
+        drawCtx.ellipse(cx + 50, cy, 30, 65, 0.3, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        // Small bright circles
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx, cy - 80, 15, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx - 30, cy + 60, 12, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx + 35, cy + 55, 10, 0, Math.PI * 2);
+        drawCtx.fill();
+
+      } else if (name === 'circles') {
+        const cx = canvasSize / 2, cy = canvasSize / 2;
+
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx - 60, cy - 40, 40, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx + 70, cy - 30, 55, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx, cy + 70, 35, 0, Math.PI * 2);
+        drawCtx.fill();
+
+        drawCtx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+        drawCtx.beginPath();
+        drawCtx.arc(cx + 20, cy + 10, 80, 0, Math.PI * 2);
+        drawCtx.fill();
+      }
+
+      drawCtx.restore();
+    }
+
+    // ── Scanning ──
+    function getSettings() {
+      const limitedEnabled = document.getElementById('toggle-limited').checked;
+      return {
+        numAngles: parseInt(document.getElementById('num-angles').value),
+        detectorCount: parseInt(document.getElementById('detector-res').value),
+        speed: parseInt(document.getElementById('speed-slider').value),
+        showRays: document.getElementById('toggle-rays').checked,
+        noise: document.getElementById('toggle-noise').checked,
+        limitedAngle: limitedEnabled ? parseInt(document.getElementById('limited-angle').value) : 180
+      };
+    }
+
+    function extractDensity() {
+      const imageData = drawCtx.getImageData(0, 0, canvasSize, canvasSize);
+      const d = new Float32Array(canvasSize * canvasSize);
+      for (let i = 0; i < canvasSize * canvasSize; i++) {
+        const r = imageData.data[i * 4];
+        const g = imageData.data[i * 4 + 1];
+        const b = imageData.data[i * 4 + 2];
+        const a = imageData.data[i * 4 + 3] / 255;
+        d[i] = (0.299 * r + 0.587 * g + 0.114 * b) / 255 * a;
+      }
+      return d;
+    }
+
+    function updateScanButtons(state) {
+      const btnScan = document.getElementById('btn-scan');
+      const btnPause = document.getElementById('btn-pause');
+      const btnResume = document.getElementById('btn-resume');
+
+      btnScan.style.display = state === 'idle' ? '' : 'none';
+      btnPause.style.display = state === 'scanning' ? '' : 'none';
+      btnResume.style.display = state === 'paused' ? '' : 'none';
+    }
+
+    function startScan() {
+      const settings = getSettings();
+      objectDensity = extractDensity();
+      sinogramData = [];
+      angleData = [];
+      currentAngleIndex = 0;
+      scanRunning = true;
+      scanPaused = false;
+
+      updateScanButtons('scanning');
+      UI.setStatus('scan-status', 'scanning', 'Scanning...');
+
+      // Save the object image
+      Storage.saveObjectImage(drawCanvas);
+
+      animateScan(settings);
+    }
+
+    function pauseScan() {
+      scanPaused = true;
+      updateScanButtons('paused');
+      UI.setStatus('scan-status', 'idle', 'Paused');
+      if (scanAnimId) cancelAnimationFrame(scanAnimId);
+    }
+
+    function resumeScan() {
+      scanPaused = false;
+      updateScanButtons('scanning');
+      UI.setStatus('scan-status', 'scanning', 'Scanning...');
+      animateScan(getSettings());
+    }
+
+    function animateScan(settings) {
+      if (!scanRunning || scanPaused) return;
+
+      const { numAngles, detectorCount, speed, showRays, noise, limitedAngle } = settings;
+      const maxAngle = (limitedAngle / 180) * Math.PI;
+
+      // Process multiple angles per frame based on speed
+      const anglesPerFrame = speed;
+
+      for (let s = 0; s < anglesPerFrame && currentAngleIndex < numAngles; s++) {
+        const angle = (currentAngleIndex / numAngles) * maxAngle;
+        const projection = Projection.singleProjection(
+          objectDensity, canvasSize, angle, detectorCount, noise
+        );
+        sinogramData.push(projection);
+        angleData.push(angle);
+        currentAngleIndex++;
+      }
+
+      // Draw rays
+      rayCtx.clearRect(0, 0, canvasSize, canvasSize);
+      if (showRays && currentAngleIndex > 0) {
+        const lastAngle = angleData[angleData.length - 1];
+        const rays = Projection.getRayEndpoints(lastAngle, detectorCount, canvasSize, 6);
+
+        rayCtx.strokeStyle = 'rgba(34, 211, 238, 0.15)';
+        rayCtx.lineWidth = 1;
+        rays.forEach(ray => {
+          rayCtx.beginPath();
+          rayCtx.moveTo(ray.x1, ray.y1);
+          rayCtx.lineTo(ray.x2, ray.y2);
+          rayCtx.stroke();
+        });
+
+        // Draw emitter/detector indicators
+        const angle = lastAngle;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const r = canvasSize / 2;
+        const cx = canvasSize / 2;
+        const cy = canvasSize / 2;
+
+        // Emitter (source)
+        rayCtx.fillStyle = 'rgba(99, 102, 241, 0.8)';
+        rayCtx.beginPath();
+        rayCtx.arc(cx - cos * r, cy - sin * r, 6, 0, Math.PI * 2);
+        rayCtx.fill();
+
+        // Detector array
+        rayCtx.fillStyle = 'rgba(236, 72, 153, 0.8)';
+        rayCtx.beginPath();
+        rayCtx.arc(cx + cos * r, cy + sin * r, 6, 0, Math.PI * 2);
+        rayCtx.fill();
+
+        // Rotating line
+        rayCtx.strokeStyle = 'rgba(99, 102, 241, 0.3)';
+        rayCtx.lineWidth = 2;
+        rayCtx.setLineDash([4, 4]);
+        rayCtx.beginPath();
+        rayCtx.moveTo(cx - cos * r, cy - sin * r);
+        rayCtx.lineTo(cx + cos * r, cy + sin * r);
+        rayCtx.stroke();
+        rayCtx.setLineDash([]);
+      }
+
+      // Update progress
+      const progress = currentAngleIndex / numAngles;
+      UI.setProgress('scan-progress', progress);
+
+      // Update sinogram preview
+      if (sinogramData.length > 0) {
+        UI.renderSinogram(sinogramPreview, sinogramData, 'grayscale');
+      }
+
+      if (currentAngleIndex >= numAngles) {
+        // Scan complete
+        scanRunning = false;
+        rayCtx.clearRect(0, 0, canvasSize, canvasSize);
+        UI.setStatus('scan-status', 'done', 'Complete');
+        updateScanButtons('idle');
+
+        // Save to storage
+        Storage.saveSinogram(sinogramData, angleData, {
+          noise,
+          limitedAngle,
+          detectorCount,
+          numAngles
+        });
+        return;
+      }
+
+      scanAnimId = requestAnimationFrame(() => animateScan(settings));
+    }
+
+    function quickScan() {
+      const settings = getSettings();
+      objectDensity = extractDensity();
+
+      updateScanButtons('scanning');
+      UI.setStatus('scan-status', 'scanning', 'Computing...');
+
+      // Save the object image
+      Storage.saveObjectImage(drawCanvas);
+
+      // Use setTimeout to avoid blocking UI
+      setTimeout(() => {
+        const result = Projection.radonTransform(
+          objectDensity, canvasSize,
+          settings.numAngles, settings.detectorCount,
+          { noise: settings.noise, limitedAngle: settings.limitedAngle },
+          (frac) => UI.setProgress('scan-progress', frac)
+        );
+
+        sinogramData = Array.from(result.projections);
+        angleData = result.angles;
+
+        UI.setProgress('scan-progress', 1);
+        UI.setStatus('scan-status', 'done', 'Complete');
+        updateScanButtons('idle');
+        rayCtx.clearRect(0, 0, canvasSize, canvasSize);
+
+        // Render sinogram preview
+        UI.renderSinogram(sinogramPreview, sinogramData, 'grayscale');
+
+        // Save to storage
+        Storage.saveSinogram(
+          sinogramData.map(p => Array.from(p)),
+          Array.from(angleData),
+          {
+            noise: settings.noise,
+            limitedAngle: settings.limitedAngle,
+            detectorCount: settings.detectorCount,
+            numAngles: settings.numAngles
+          }
+        );
+      }, 50);
+    }
+
+    // ── Toggle for limited angle visibility ──
+    document.getElementById('toggle-limited').addEventListener('change', (e) => {
+      document.getElementById('limited-angle-group').style.display = e.target.checked ? '' : 'none';
+    });
+
+    // ── Init ──
+    UI.initNavbar('editor');
+    UI.animatePageEnter();
+
+    UI.bindSlider('brush-size', 'brush-size-val');
+    UI.bindSlider('density-slider', 'density-val', v => `${v}%`);
+    UI.bindSlider('num-angles', 'num-angles-val');
+    UI.bindSlider('detector-res', 'detector-res-val');
+    UI.bindSlider('speed-slider', 'speed-val');
+    UI.bindSlider('limited-angle', 'limited-angle-val', v => `${v}°`);
+
+    // Sync slider values
+    document.getElementById('brush-size').addEventListener('input', (e) => {
+      brushSize = parseInt(e.target.value);
+    });
+    document.getElementById('density-slider').addEventListener('input', (e) => {
+      density = parseInt(e.target.value) / 100;
+    });
+
+    // Load preset by default so there's something to scan
+    loadPreset('shepp-logan');
+  </script>
+</body>
+</html>
