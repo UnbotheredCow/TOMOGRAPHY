@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="CT Scan Visualizer — Reconstruct images from sinogram data using Backprojection and Filtered Backprojection (FBP) with Ram-Lak filter.">
+  <title>CT Scan Visualizer — Reconstruction</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .recon-main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .recon-main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .recon-canvas-wrap {
+      position: relative;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid var(--border-glass);
+      aspect-ratio: 1;
+    }
+
+    .recon-canvas-wrap canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: auto;
+    }
+
+    .recon-canvas-wrap .panel-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 4px 10px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border-radius: 6px;
+      z-index: 2;
+    }
+
+    .recon-canvas-wrap .panel-badge.bp {
+      background: rgba(99, 102, 241, 0.25);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+    }
+
+    .recon-canvas-wrap .panel-badge.fbp {
+      background: rgba(20, 184, 166, 0.25);
+      color: #5eead4;
+      border: 1px solid rgba(20, 184, 166, 0.3);
+    }
+
+    .recon-canvas-wrap .panel-badge.original {
+      background: rgba(236, 72, 153, 0.2);
+      color: #f9a8d4;
+      border: 1px solid rgba(236, 72, 153, 0.3);
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    @media (max-width: 900px) {
+      .compare-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .metric-card {
+      text-align: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-glass);
+    }
+
+    .metric-card .metric-value {
+      font-size: 1.6rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metric-card .metric-label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 4px;
+    }
+
+    .metric-card.bp-metric .metric-value {
+      color: #a5b4fc;
+    }
+
+    .metric-card.fbp-metric .metric-value {
+      color: #5eead4;
+    }
+
+    .animate-progress {
+      margin-top: 12px;
+    }
+
+    .no-data-message {
+      text-align: center;
+      padding: 60px 20px;
+    }
+
+    .no-data-message .icon {
+      font-size: 3rem;
+      margin-bottom: 16px;
+      opacity: 0.5;
+    }
+
+    .no-data-message h3 {
+      font-size: 1.2rem;
+      margin-bottom: 8px;
+      color: var(--text-primary);
+    }
+
+    .no-data-message p {
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header id="navbar" class="navbar"></header>
+
+  <main class="main-content">
+    <div class="page-header">
+      <h1>Image Reconstruction</h1>
+      <p>Recover the original image from its projections using Backprojection and Filtered Backprojection</p>
+    </div>
+
+    <!-- No data fallback -->
+    <div class="glass-card" id="no-data" style="display: none;">
+      <div class="no-data-message">
+        <div class="icon">🔁</div>
+        <h3>No Scan Data Available</h3>
+        <p>Go to the Editor page and perform a scan first, then return here to reconstruct.</p>
+        <a href="index.html" class="btn btn-primary">Go to Editor</a>
+      </div>
+    </div>
+
+    <!-- Content when data exists -->
+    <div id="recon-content" style="display: none;">
+      <div class="layout-two-col">
+        <!-- Main Reconstruction Display -->
+        <div class="glass-card" style="position: relative;">
+          <h2><span class="icon">🔁</span> Reconstruction Results</h2>
+
+          <div class="info-banner">
+            <span class="info-icon">💡</span>
+            <span>Compare <strong>Backprojection</strong> (blurry) vs <strong>Filtered Backprojection</strong> (sharp). FBP applies a Ram-Lak high-pass filter before smearing, which removes star-pattern blur.</span>
+          </div>
+
+          <div class="recon-main-grid">
+            <div>
+              <div class="recon-canvas-wrap">
+                <span class="panel-badge bp">Backprojection</span>
+                <canvas id="bp-canvas"></canvas>
+                <div id="bp-loading" class="loading-overlay">
+                  <div class="spinner"></div>
+                  <div class="loading-text">Computing BP...</div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="recon-canvas-wrap">
+                <span class="panel-badge fbp">Filtered BP (FBP)</span>
+                <canvas id="fbp-canvas"></canvas>
+                <div id="fbp-loading" class="loading-overlay">
+                  <div class="spinner"></div>
+                  <div class="loading-text">Computing FBP...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Animation progress -->
+          <div class="animate-progress" id="animate-progress-section" style="display: none;">
+            <div class="control-label">
+              <span>Reconstruction Progress</span>
+              <span class="value" id="recon-progress-val">0%</span>
+            </div>
+            <div class="progress-bar" id="recon-progress">
+              <div class="fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Original Image comparison -->
+          <div style="margin-top: 20px;">
+            <h2 style="font-size: 1rem;"><span class="icon">📸</span> Comparison with Original</h2>
+            <div class="compare-grid">
+              <div>
+                <div class="recon-canvas-wrap">
+                  <span class="panel-badge original">Original</span>
+                  <canvas id="original-canvas"></canvas>
+                </div>
+              </div>
+              <div>
+                <div class="recon-canvas-wrap">
+                  <span class="panel-badge bp">Backprojection</span>
+                  <canvas id="bp-canvas-small"></canvas>
+                </div>
+              </div>
+              <div>
+                <div class="recon-canvas-wrap">
+                  <span class="panel-badge fbp">Filtered BP</span>
+                  <canvas id="fbp-canvas-small"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controls Sidebar -->
+        <div class="controls-sidebar">
+          <!-- Actions -->
+          <div class="glass-card">
+            <h2><span class="icon">▶️</span> Reconstruction</h2>
+
+            <div class="control-group">
+              <div class="control-label"><span>Output Size</span><span class="value" id="output-size-val">256</span></div>
+              <input type="range" id="output-size" min="64" max="512" step="64" value="256">
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="btn-group" style="flex-direction: column;">
+              <button id="btn-reconstruct" class="btn btn-primary" onclick="runReconstruction()">
+                🔄 Reconstruct Both
+              </button>
+              <button class="btn btn-secondary" onclick="animateReconstruction()">
+                🎞️ Animate Buildup
+              </button>
+              <button class="btn btn-danger" onclick="resetReconstruction()">
+                Clear Results
+              </button>
+            </div>
+          </div>
+
+          <!-- Info -->
+          <div class="glass-card">
+            <h2><span class="icon">📖</span> How It Works</h2>
+            <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6;">
+              <strong>Backprojection</strong> smears each projection's values back across the image along the
+              projection angle. This creates a rough estimate but appears blurry due to the 1/r point-spread function.
+            </p>
+            <div class="divider"></div>
+            <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6;">
+              <strong>Filtered Backprojection</strong> first applies a <em>Ram-Lak</em> (ramp) filter to each
+              projection in the frequency domain. This high-pass filter compensates for the blurring, producing
+              a sharp reconstruction — the same algorithm used in real CT scanners.
+            </p>
+            <div class="divider"></div>
+            <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6;">
+              <strong>Artifacts:</strong> Limited-angle scans or noisy data will produce visible artifacts,
+              just as in real clinical CT.
+            </p>
+          </div>
+
+          <!-- Scan Info -->
+          <div class="glass-card">
+            <h2><span class="icon">📊</span> Scan Info</h2>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div class="info-stat">
+                <div class="stat-value" id="info-angles">—</div>
+                <div class="stat-label">Angles</div>
+              </div>
+              <div class="info-stat">
+                <div class="stat-value" id="info-detectors">—</div>
+                <div class="stat-label">Detectors</div>
+              </div>
+              <div class="info-stat">
+                <div class="stat-value" id="info-noise">—</div>
+                <div class="stat-label">Noise</div>
+              </div>
+              <div class="info-stat">
+                <div class="stat-value" id="info-angle-range">—</div>
+                <div class="stat-label">Angle Range</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/storage.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/reconstruction.js"></script>
+  <script>
+    // ── State ──
+    let projections = null;
+    let angles = null;
+    let objectImage = null;
+    let bpResult = null;
+    let fbpResult = null;
+
+    const bpCanvas = document.getElementById('bp-canvas');
+    const fbpCanvas = document.getElementById('fbp-canvas');
+    const bpCanvasSmall = document.getElementById('bp-canvas-small');
+    const fbpCanvasSmall = document.getElementById('fbp-canvas-small');
+    const originalCanvas = document.getElementById('original-canvas');
+
+    function loadData() {
+      const data = Storage.load();
+      if (!data || !data.projections || data.projections.length === 0) {
+        document.getElementById('no-data').style.display = '';
+        document.getElementById('recon-content').style.display = 'none';
+        return false;
+      }
+
+      document.getElementById('no-data').style.display = 'none';
+      document.getElementById('recon-content').style.display = '';
+
+      projections = data.projections;
+      angles = data.angles.map(Number);
+      objectImage = data.objectImage;
+      const settings = data.settings || {};
+
+      // Update info
+      document.getElementById('info-angles').textContent = projections.length;
+      document.getElementById('info-detectors').textContent = projections[0].length;
+      document.getElementById('info-noise').textContent = settings.noise ? 'On' : 'Off';
+      document.getElementById('info-angle-range').textContent = `${settings.limitedAngle || 180}°`;
+
+      // Load original image
+      if (objectImage) {
+        const img = new Image();
+        img.onload = () => {
+          originalCanvas.width = img.width;
+          originalCanvas.height = img.height;
+          originalCanvas.getContext('2d').drawImage(img, 0, 0);
+        };
+        img.src = objectImage;
+      }
+
+      return true;
+    }
+
+    function getOutputSize() {
+      return parseInt(document.getElementById('output-size').value);
+    }
+
+    function runReconstruction() {
+      if (!projections || !angles) return;
+
+      const outputSize = getOutputSize();
+      const btn = document.getElementById('btn-reconstruct');
+      btn.disabled = true;
+      btn.textContent = '⏳ Computing...';
+
+      UI.setLoading('bp-loading', true, 'Computing Backprojection...');
+      UI.setLoading('fbp-loading', true, 'Waiting...');
+
+      // Run BP first, then FBP, using setTimeout to keep UI responsive
+      setTimeout(() => {
+        bpResult = Reconstruction.backproject(projections, angles, outputSize, (frac) => {
+          // Can't update UI during sync, but this runs fast enough
+        });
+
+        Reconstruction.renderToCanvas(bpCanvas, bpResult, outputSize);
+        Reconstruction.renderToCanvas(bpCanvasSmall, bpResult, outputSize);
+        UI.setLoading('bp-loading', false);
+        UI.setLoading('fbp-loading', true, 'Computing FBP (Ram-Lak filter)...');
+
+        setTimeout(() => {
+          fbpResult = Reconstruction.filteredBackproject(projections, angles, outputSize, (frac) => {});
+
+          Reconstruction.renderToCanvas(fbpCanvas, fbpResult, outputSize);
+          Reconstruction.renderToCanvas(fbpCanvasSmall, fbpResult, outputSize);
+          UI.setLoading('fbp-loading', false);
+
+          btn.disabled = false;
+          btn.textContent = '🔄 Reconstruct Both';
+        }, 50);
+      }, 50);
+    }
+
+    function animateReconstruction() {
+      if (!projections || !angles) return;
+
+      const outputSize = getOutputSize();
+      const totalAngles = projections.length;
+      let currentStep = 0;
+      const stepsPerFrame = Math.max(1, Math.floor(totalAngles / 60)); // aim for ~60 frames
+
+      const progressSection = document.getElementById('animate-progress-section');
+      progressSection.style.display = '';
+
+      function step() {
+        const end = Math.min(currentStep + stepsPerFrame, totalAngles);
+        const partialProjections = projections.slice(0, end);
+        const partialAngles = angles.slice(0, end);
+
+        // Backprojection (partial)
+        const bpPartial = Reconstruction.backproject(partialProjections, partialAngles, outputSize);
+        Reconstruction.renderToCanvas(bpCanvas, bpPartial, outputSize);
+        Reconstruction.renderToCanvas(bpCanvasSmall, bpPartial, outputSize);
+
+        // FBP (partial)
+        const fbpPartial = Reconstruction.filteredBackproject(partialProjections, partialAngles, outputSize);
+        Reconstruction.renderToCanvas(fbpCanvas, fbpPartial, outputSize);
+        Reconstruction.renderToCanvas(fbpCanvasSmall, fbpPartial, outputSize);
+
+        currentStep = end;
+        const progress = currentStep / totalAngles;
+        UI.setProgress('recon-progress', progress);
+        document.getElementById('recon-progress-val').textContent = `${Math.round(progress * 100)}%`;
+
+        if (currentStep < totalAngles) {
+          requestAnimationFrame(step);
+        } else {
+          bpResult = bpPartial;
+          fbpResult = fbpPartial;
+        }
+      }
+
+      step();
+    }
+
+    function resetReconstruction() {
+      bpResult = null;
+      fbpResult = null;
+
+      [bpCanvas, fbpCanvas, bpCanvasSmall, fbpCanvasSmall].forEach(c => {
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+      });
+
+      UI.setProgress('recon-progress', 0);
+      document.getElementById('recon-progress-val').textContent = '0%';
+      document.getElementById('animate-progress-section').style.display = 'none';
+    }
+
+    // ── Init ──
+    UI.initNavbar('reconstruction');
+    UI.animatePageEnter();
+    UI.bindSlider('output-size', 'output-size-val');
+
+    loadData();
+  </script>
+</body>
+</html>

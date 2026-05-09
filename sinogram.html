@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="CT Scan Visualizer — Explore the sinogram (Radon transform) of your scanned object. Adjust contrast, brightness, and toggle between grayscale and heatmap colormaps.">
+  <title>CT Scan Visualizer — Sinogram</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .sinogram-display {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .sinogram-canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 640px;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border-glass);
+    }
+
+    .sinogram-canvas-wrap canvas {
+      width: 100%;
+      display: block;
+      image-rendering: pixelated;
+    }
+
+    .axis-labels {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 640px;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .sinogram-info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .info-stat {
+      text-align: center;
+      padding: 12px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-glass);
+    }
+
+    .info-stat .stat-value {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .info-stat .stat-label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-top: 4px;
+    }
+
+    .color-legend-bar {
+      height: 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border-glass);
+      margin-top: 8px;
+    }
+
+    .color-legend-bar.grayscale {
+      background: linear-gradient(to right, #000, #fff);
+    }
+
+    .color-legend-bar.heatmap {
+      background: linear-gradient(to right,
+        rgb(10, 2, 30),
+        rgb(100, 12, 150),
+        rgb(230, 42, 90),
+        rgb(255, 162, 20),
+        rgb(255, 242, 80)
+      );
+    }
+
+    .color-legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .no-data-message {
+      text-align: center;
+      padding: 60px 20px;
+    }
+
+    .no-data-message .icon {
+      font-size: 3rem;
+      margin-bottom: 16px;
+      opacity: 0.5;
+    }
+
+    .no-data-message h3 {
+      font-size: 1.2rem;
+      margin-bottom: 8px;
+      color: var(--text-primary);
+    }
+
+    .no-data-message p {
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+
+    /* Y-axis label */
+    .sinogram-with-axis {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 680px;
+    }
+
+    .y-axis-label {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      transform: rotate(180deg);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <header id="navbar" class="navbar"></header>
+
+  <main class="main-content">
+    <div class="page-header">
+      <h1>Sinogram Visualization</h1>
+      <p>Explore the Radon transform of your scanned object — each row is a projection at a specific angle</p>
+    </div>
+
+    <div class="layout-two-col">
+      <!-- Main Sinogram Display -->
+      <div class="glass-card" id="sinogram-main-card">
+        <!-- Stats -->
+        <div class="sinogram-info-grid" id="sinogram-stats">
+          <div class="info-stat">
+            <div class="stat-value" id="stat-angles">—</div>
+            <div class="stat-label">Angles</div>
+          </div>
+          <div class="info-stat">
+            <div class="stat-value" id="stat-detectors">—</div>
+            <div class="stat-label">Detectors</div>
+          </div>
+          <div class="info-stat">
+            <div class="stat-value" id="stat-range">—</div>
+            <div class="stat-label">Max Angle</div>
+          </div>
+        </div>
+
+        <!-- Sinogram Canvas -->
+        <div class="sinogram-display">
+          <div class="sinogram-with-axis">
+            <span class="y-axis-label">Angle →</span>
+            <div style="flex: 1;">
+              <div class="sinogram-canvas-wrap">
+                <canvas id="sinogram-canvas"></canvas>
+              </div>
+              <div class="axis-labels">
+                <span>Detector 0</span>
+                <span>← Detector Position →</span>
+                <span id="max-detector-label">Detector N</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- No data message -->
+        <div class="no-data-message" id="no-data" style="display: none;">
+          <div class="icon">📊</div>
+          <h3>No Scan Data Available</h3>
+          <p>Go to the Editor page and perform a scan first to generate sinogram data.</p>
+          <a href="index.html" class="btn btn-primary">Go to Editor</a>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls-sidebar">
+        <div class="glass-card">
+          <h2><span class="icon">🎨</span> Display Settings</h2>
+
+          <!-- Colormap Tabs -->
+          <div class="control-label"><span>Colormap</span></div>
+          <div class="tabs" id="colormap-tabs">
+            <button class="tab-btn active" onclick="setColormap('grayscale')">Grayscale</button>
+            <button class="tab-btn" onclick="setColormap('heatmap')">Heatmap</button>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Contrast</span>
+              <span class="value" id="contrast-val">1.0</span>
+            </div>
+            <input type="range" id="contrast-slider" min="0.1" max="3" step="0.1" value="1">
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Brightness</span>
+              <span class="value" id="brightness-val">0.0</span>
+            </div>
+            <input type="range" id="brightness-slider" min="-0.5" max="0.5" step="0.01" value="0">
+          </div>
+
+          <!-- Color Legend -->
+          <div class="divider"></div>
+          <div class="control-label"><span>Value Scale</span></div>
+          <div class="color-legend-bar grayscale" id="color-legend-bar"></div>
+          <div class="color-legend-labels">
+            <span>Low Density</span>
+            <span>High Density</span>
+          </div>
+        </div>
+
+        <!-- Info Panel -->
+        <div class="glass-card">
+          <h2><span class="icon">📖</span> What is a Sinogram?</h2>
+          <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6;">
+            A <strong>sinogram</strong> is the raw data collected by a CT scanner. Each horizontal row represents
+            the X-ray absorption profile at one angle. A point in the object traces a
+            <em>sinusoidal curve</em> in the sinogram — hence the name.
+          </p>
+          <div class="divider"></div>
+          <p style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6;">
+            <strong>How to read it:</strong><br>
+            • <strong>Horizontal axis</strong> = detector position<br>
+            • <strong>Vertical axis</strong> = projection angle<br>
+            • <strong>Brightness</strong> = amount of X-ray absorbed
+          </p>
+        </div>
+
+        <!-- Actions -->
+        <div class="glass-card">
+          <h2><span class="icon">🔄</span> Actions</h2>
+          <div class="btn-group" style="flex-direction: column;">
+            <button class="btn btn-secondary" onclick="resetDisplay()">Reset Display</button>
+            <a href="reconstruction.html" class="btn btn-primary">
+              Reconstruct →
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/storage.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    // ── State ──
+    let colormap = 'grayscale';
+    let contrast = 1;
+    let brightness = 0;
+    let projections = null;
+
+    const sinogramCanvas = document.getElementById('sinogram-canvas');
+
+    function loadData() {
+      const data = Storage.load();
+      if (!data || !data.projections || data.projections.length === 0) {
+        document.getElementById('no-data').style.display = '';
+        document.querySelector('.sinogram-display').style.display = 'none';
+        document.getElementById('sinogram-stats').style.display = 'none';
+        return false;
+      }
+
+      projections = data.projections;
+      const settings = data.settings || {};
+
+      // Update stats
+      document.getElementById('stat-angles').textContent = projections.length;
+      document.getElementById('stat-detectors').textContent = projections[0].length;
+      document.getElementById('stat-range').textContent = `${settings.limitedAngle || 180}°`;
+      document.getElementById('max-detector-label').textContent = `Detector ${projections[0].length - 1}`;
+
+      renderSinogram();
+      return true;
+    }
+
+    function renderSinogram() {
+      if (!projections) return;
+      UI.renderSinogram(sinogramCanvas, projections, colormap, contrast, brightness);
+    }
+
+    function setColormap(cm) {
+      colormap = cm;
+      document.querySelectorAll('#colormap-tabs .tab-btn').forEach((btn, i) => {
+        btn.classList.toggle('active', (i === 0 && cm === 'grayscale') || (i === 1 && cm === 'heatmap'));
+      });
+
+      const legendBar = document.getElementById('color-legend-bar');
+      legendBar.className = `color-legend-bar ${cm}`;
+
+      renderSinogram();
+    }
+
+    function resetDisplay() {
+      contrast = 1;
+      brightness = 0;
+      document.getElementById('contrast-slider').value = 1;
+      document.getElementById('brightness-slider').value = 0;
+      document.getElementById('contrast-val').textContent = '1.0';
+      document.getElementById('brightness-val').textContent = '0.0';
+      setColormap('grayscale');
+      renderSinogram();
+    }
+
+    // ── Init ──
+    UI.initNavbar('sinogram');
+    UI.animatePageEnter();
+
+    UI.bindSlider('contrast-slider', 'contrast-val', v => v.toFixed(1));
+    UI.bindSlider('brightness-slider', 'brightness-val', v => v.toFixed(2));
+
+    document.getElementById('contrast-slider').addEventListener('input', (e) => {
+      contrast = parseFloat(e.target.value);
+      renderSinogram();
+    });
+
+    document.getElementById('brightness-slider').addEventListener('input', (e) => {
+      brightness = parseFloat(e.target.value);
+      renderSinogram();
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
